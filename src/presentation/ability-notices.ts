@@ -124,7 +124,10 @@ function ruleNotice(
   const derived = results.find((candidate): candidate is Extract<typeof candidate, { type: "derived-card-added" }> => candidate.type === "derived-card-added");
   const replaced = results.find((candidate): candidate is Extract<typeof candidate, { type: "derived-card-replaced" }> => candidate.type === "derived-card-replaced");
   const statusResult = results.find((candidate): candidate is Extract<typeof candidate, { type: "status-stacks-updated" }> => candidate.type === "status-stacks-updated");
-  if (derived && statusResult && statusResult.delta > 0) return `获得一张${suitLabel(derived.suit)}${derived.rank}衍生牌，多余的${statusResult.delta}点转化为点数优势。`;
+  const overflow = derived && results.find((candidate): candidate is Extract<typeof candidate, { type: "status-stacks-updated" }> => candidate.type === "status-stacks-updated"
+    && candidate.delta > 0 && candidate.actor === derived.actor
+    && Boolean(getStatusDefinition(candidate.statusDefinitionId)?.rules.some(statusRule => statusRule.effects.some(effect => effect.type === "add-to-pending-comparison-score"))));
+  if (derived && overflow) return `获得一张${suitLabel(derived.suit)}${derived.rank}衍生牌，多余的${overflow.delta}点转化为点数优势。`;
   if (derived) return `获得一张${derived.rank}点衍生牌。`;
   if (replaced) return `最后一张手牌${replaced.oldRank}被替换为${replaced.rank}。`;
   const granted = results.find((candidate): candidate is Extract<typeof candidate, { type: "skill-card-granted" }> => candidate.type === "skill-card-granted");

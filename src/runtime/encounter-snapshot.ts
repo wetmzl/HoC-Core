@@ -1,3 +1,4 @@
+import { upgradeLegacyBossFlow } from "../core/challenge/legacy-routes";
 import type { ChallengeRun } from "../core/challenge/schema";
 import { challengeFlowRun } from "../core/challenge/flow";
 import type { FlowRun } from "../core/flow/schema";
@@ -18,7 +19,7 @@ export function runtimeFlow(snapshot: RuntimeSave | null): FlowRun | null {
   if (snapshot.activeFlow) {
     const playerGun = match?.roulette.player ?? snapshot.activeFlow.playerGun;
     if (!playerGun) throw new Error("流程资源缺失");
-    return { ...snapshot.activeFlow, playerGun };
+    return { ...snapshot.activeFlow, definition: upgradeLegacyBossFlow(snapshot.activeFlow.definition), playerGun };
   }
   if (snapshot.activeChallenge) {
     const playerGun = match?.roulette.player ?? snapshot.activeChallenge.playerGun;

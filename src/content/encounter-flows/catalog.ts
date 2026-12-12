@@ -4,6 +4,7 @@ import { ProgramDefinitionSchema, type ProgramDefinition } from "../../core/flow
 import { compileLegacyFlow } from "../../core/flow/program-templates";
 import { AbilityBindingSchema } from "../../core/abilities/schema";
 import type { AbilityBinding } from "../../core/abilities/types";
+import { upgradeLegacyBossFlow, upgradeLegacyBossProgram } from "../../core/challenge/legacy-routes";
 import { challengeFlow } from "../../core/challenge/flow";
 import { getChallenges } from "../challenges/catalog";
 import type { ChallengeDefinition } from "../../core/challenge/schema";
@@ -26,7 +27,7 @@ export const EncounterFlowResourceSchema = z.object({
   if (entry.id !== entry.definition.id || (entry.definition.completionId && entry.definition.completionId !== entry.id)) context.addIssue({ code: "custom", message: "Flow resource identity must match its definition" });
   const slots = entry.rematchSkills?.map(slot => slot.slot) ?? [];
   if (new Set(slots).size !== slots.length) context.addIssue({ code: "custom", message: "Duplicate rematch skill slot" });
-}).transform(entry => ({ ...entry, definition: { ...entry.definition, completionId: entry.definition.completionId ?? entry.id } }));
+}).transform(entry => ({ ...entry, definition: upgradeLegacyBossFlow({ ...entry.definition, completionId: entry.definition.completionId ?? entry.id }) }));
 export type EncounterFlowResource = z.infer<typeof EncounterFlowResourceSchema> & {
   readonly program?: ProgramDefinition;
   /** Package-local helper programs need not create a second lobby entry. */
@@ -50,7 +51,8 @@ export const EncounterProgramResourceSchema = z.object({
   const slots = entry.rematchSkills?.map(slot => slot.slot) ?? [];
   if (new Set(slots).size !== slots.length) context.addIssue({ code: "custom", message: "Duplicate rematch skill slot" });
 }).transform((entry): EncounterFlowResource => {
-  const { definition: program, entry: entryVisible, ...metadata } = entry;
+  const { definition: authored, entry: entryVisible, ...metadata } = entry;
+  const program = upgradeLegacyBossProgram(authored);
   const nodes = program.nodes.filter(node => node.type === "match");
   // Existing invitation/ability previews consume this projection only. Runtime always uses program.
   const definition = program.legacyDefinition ?? FlowDefinitionSchema.parse({

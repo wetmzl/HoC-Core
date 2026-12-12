@@ -68,11 +68,19 @@ describe("boss challenge state machine", () => {
     expect(finishEncounter(next, finished)).toBe(next);
     expect(finishEncounter(run, { ...finished, id: "stale" })).toBe(run);
   });
-  it.each(["player", "opponent"] as const)("terminates the run for a boss result: %s", winner => {
-    const { run, finished } = completed(definition.bossId, winner);
+  it("returns from a boss loss with the carried gun and allows a new boss attempt", () => {
+    const { run, finished } = completed(definition.bossId, "opponent");
+    const next = finishEncounter(run, finished);
+    expect(next).toMatchObject({ phase: "selection", result: null, playerGun: finished.roulette.player });
+    const retry = startEncounter(next, definition.bossId);
+    expect(retry.encounter?.kind).toBe("boss");
+    expect(retry.encounter?.matchId).not.toBe(run.encounter!.matchId);
+  });
+  it("finishes the challenge on boss victory", () => {
+    const { run, finished } = completed(definition.bossId, "player");
     const next = finishEncounter(run, finished);
     expect(next.phase).toBe("finished");
-    expect(next.result).toBe(winner === "player" ? "victory" : "defeat");
+    expect(next.result).toBe("victory");
     expect(startEncounter(next, "chatgpt")).toBe(next);
   });
   it("guard withdrawal returns to selection; boss withdrawal terminates", () => {

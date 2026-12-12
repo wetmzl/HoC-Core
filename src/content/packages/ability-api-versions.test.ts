@@ -30,16 +30,29 @@ function payloadFor(type: ResourceType, rule: unknown = legacyRule) {
   return { ...definition, sourceKind: "ai-skill" };
 }
 
-async function load(type: ResourceType, apiVersion: number, payload: unknown) {
+async function load(type: ResourceType, apiVersion: number, payload: unknown, sha256 = "0".repeat(64)) {
   const manifest: HocpkgManifest = createCharacterPackageDraft("neutral", "Neutral").manifest;
   manifest.resources = [{ id: "ability", type, apiVersion, entry: "resources/ability.json", requires: [] }];
-  manifest.files = [{ path: "resources/ability.json", bytes: 1, sha256: "0".repeat(64), mediaType: "application/json" }];
+  manifest.files = [{ path: "resources/ability.json", bytes: 1, sha256, mediaType: "application/json" }];
   return (await loadHocpkgResources(manifest, {
     handlers: createHocpkgResourceHandlers(), readJson: async () => payload
   }))[0];
 }
 
 describe("versioned ability resource language", () => {
+  it("limits the legacy domain-removal correction to the released file and its level variants", async () => {
+    const filter = { primaryDomains: ["gambler"] };
+    const rule = { id: "remove", trigger: "on-round-end", effects: [{ type: "remove-skill-cards", target: "rival", filter }] };
+    const payload = { ...payloadFor("game.ai-skill"), rules: [rule], levels: [{ level: 2, rules: [rule] }] };
+    const patched = { effects: [{ filter: { ...filter, activation: "action" } }] };
+    const digest = "97d86ce46542fd5477e635cb704a16611ea5e8ff96b7042d5d3ed999302ab637";
+    expect(await load("game.ai-skill", 5, payload, digest)).toMatchObject({ state: "active",
+      value: { rules: [patched], levels: [{ rules: [patched] }] } });
+    const ordinary = await load("game.ai-skill", 5, payload);
+    expect(ordinary.state).toBe("active");
+    expect(ordinary.value).toHaveProperty("rules.0.effects.0.filter", filter);
+  });
+
   for (const type of resourceTypes) {
     const legacyVersion = type === "game.status" ? 1 : 4;
     const currentVersion = legacyVersion + 1;

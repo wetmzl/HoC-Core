@@ -25,7 +25,10 @@ async function mount(page: Page, mode: "lobby" | "locked" | "selection" | "guard
         const { compileLegacyFlow } = await load("/src/core/flow/program-templates.ts");
         const { createProgramRun, chooseProgram, programMatchId } = await load("/src/core/flow/program-engine.ts");
         const { default: legacyTrial } = await load("/src/core/challenge/fixtures/legacy-challenge.json");
-        let run = createProgramRun("browser-trial", "browser-trial", compileLegacyFlow({ ...challengeFlow(legacyTrial), playerGun: { capacity: 8, bullets: 6 } }));
+        const program = mode === "boss-loss"
+          ? (await (await fetch("/characters/claude/resources/challenge.json")).json()).definition
+          : compileLegacyFlow({ ...challengeFlow(legacyTrial), playerGun: { capacity: 8, bullets: 6 } });
+        let run = createProgramRun("browser-trial", "browser-trial", program);
         const { createMatch, gameReducer } = await load("/src/core/match/reducer.ts");
         let match = createMatch("browser-match", { opponentId: "llama" });
         const { programSnapshot } = await load("/src/runtime/program-session.ts");
@@ -297,22 +300,37 @@ test("guard win lowers exactly one boss skill without permanent guard rewards", 
   expect(skills.find(instance => instance.definitionId === "claude-ss-moment")?.level).toBe(1);
   expect(skills.filter(instance => instance.level === 2)).toHaveLength(3);
 });
-for (const result of ["loss", "win"] as const) test(`boss ${result} ends run and commits once`, async ({ page }, info) => {
-  await mount(page, result === "win" ? "boss-win" : "boss-loss");
+test("boss loss returns to selection and permits another boss attempt after reload", async ({ page }) => {
+  await mount(page, "boss-loss");
+  const loss = (await saved(page)).runtime!.activeProgram!.results.at(-1)!.match;
+  await page.getByRole("button", { name: "返回四人选择", exact: true }).click();
+  await expect(page.locator(".challenge-grid")).toBeVisible();
+  await mount(page, "restore");
+  await challengeGuard(page, "claude");
+  await expect(page.locator(".table-bottom")).toBeVisible();
+  const { runtime, save } = await saved(page);
+  expect(runtime!.activeMatch!.id).not.toBe(loss.id);
+  expect(runtime!.activeMatch!.roulette.player).toEqual(loss.roulette.player);
+  expect(save?.profile.matchesPlayed).toBe(1);
+  expect(save?.completedChallenges ?? []).toEqual([]);
+});
+
+test("boss win ends run and commits once", async ({ page }, info) => {
+  await mount(page, "boss-win");
   await page.getByRole("button", { name: "返回大厅", exact: true }).click();
   await expect(page.locator(".lobby-menu-shell")).toBeVisible();
   await expect(page.locator(".challenge-result")).toHaveCount(0);
   const data = await saved(page);
   expect(data.runtime).toBeNull(); expect(data.save?.profile.matchesPlayed).toBe(1);
-  expect(data.save?.profile.wins).toBe(result === "win" ? 1 : 0);
-  expect(data.save?.completedChallenges ?? []).toEqual(result === "win" ? ["intelligent-core-trial"] : []);
-  await page.screenshot({ path: info.outputPath(`boss-${result}-direct-lobby.png`) });
+  expect(data.save?.profile.wins).toBe(1);
+  expect(data.save?.completedChallenges ?? []).toEqual(["intelligent-core-trial"]);
+  await page.screenshot({ path: info.outputPath("boss-win-direct-lobby.png") });
   await mount(page, "restore");
   await expect(page.locator(".lobby-menu-shell")).toBeVisible();
   expect((await saved(page)).save?.profile.matchesPlayed).toBe(1);
   expect((await saved(page)).save?.history).toHaveLength(1);
   await page.locator("[data-enter-duel]").click();
-  await expect(page.locator(".lobby-boss-entry")).toHaveCount(result === "win" ? 0 : 1);
+  await expect(page.locator(".lobby-boss-entry")).toHaveCount(0);
 });
 
 test("restoring an already finished challenge returns to the lobby without recording another result", async ({ page }) => {

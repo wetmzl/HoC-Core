@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ABILITY_REGISTRY, installAbilityRegistry } from "../core/abilities/registry";
-import type { AbilityRule } from "../core/abilities/types";
+import type { AbilityRule, StatusDefinition } from "../core/abilities/types";
 import type { GameEvent } from "../core/match/types";
 import { createMatch, type PendingTriggerPreview } from "../core/match/reducer";
 import { createMatchFactBatch } from "../core/events";
@@ -20,7 +20,16 @@ const rules: AbilityRule[] = [
   { id: "score-readout", trigger: "before-round-resolution", effects: [{ type: "add-to-pending-comparison-score", target: "owner", amount: 2 }] },
   { id: "ai-internal", trigger: "before-ai-decision", effects: [{ type: "add-to-pending-ai-threshold", target: "owner", amount: 1 }] },
   { id: "explicit-readout", trigger: "before-bust-check", notify: true, triggerNotice: "特殊上限变化", effects: [{ type: "add-to-pending-bust-limit", target: "owner", amount: 2 }] },
-  { id: "mixed-effects", trigger: "before-bust-check", effects: [{ type: "add-to-pending-bust-limit", target: "owner", amount: 2 }, { type: "force-stand", target: "rival" }] }
+  { id: "mixed-effects", trigger: "before-bust-check", effects: [{ type: "add-to-pending-bust-limit", target: "owner", amount: 2 }, { type: "force-stand", target: "rival" }] },
+  { id: "derive", trigger: "after-card-acquired", effects: [{ type: "acquire-card", target: "owner", reportResult: true, choices: [{ source: "derived", rank: { type: "static", rank: "A" }, suit: { type: "static", suit: "clubs" } }] }] }
+];
+const noticeStatuses: StatusDefinition[] = [
+  { id: "example-progress", defaultDuration: "match", rules: [] },
+  { id: "example-advantage", defaultDuration: "round", rules: [
+    { id: "apply-advantage", trigger: "before-round-resolution", effects: [
+      { type: "add-to-pending-comparison-score", target: "owner", amount: { type: "status-stacks", target: "owner", statusDefinitionId: "example-advantage" } }
+    ] }
+  ] }
 ];
 
 beforeEach(() => installAbilityRegistry([
@@ -28,7 +37,7 @@ beforeEach(() => installAbilityRegistry([
   { id: "example-passive", name: "示例被动", description: "示例", sourceKind: "player-skill", primaryDomain: "cheater", tags: ["example"], skillTags: ["cheater"], drop: { enabled: true, baseWeight: 1 }, stackable: false, activation: { type: "passive" }, ttl: { type: "rounds", amount: 2 }, rules },
   { id: "example-active", name: "示例主动", description: "示例", sourceKind: "player-skill", primaryDomain: "cheater", tags: ["example"], skillTags: ["cheater"], drop: { enabled: true, baseWeight: 1 }, stackable: false, activation: { type: "action", windows: ["owner-turn"], consume: "card" }, rules },
   { id: "example-talent", name: "示例天赋", description: "示例", sourceKind: "talent", primaryDomain: "cheater", tags: ["example"], activation: { type: "passive" }, unlock: { type: "defeat-count", count: 1, label: "示例" }, rules: rules.slice(0, 1) }
-], [], originalRegistry.catalogVersion));
+], noticeStatuses, originalRegistry.catalogVersion));
 afterEach(() => installAbilityRegistry(originalRegistry.definitions, originalRegistry.statuses, originalRegistry.catalogVersion));
 
 function trigger(ruleId: string, instanceId = "example-instance", owner: "player" | "opponent" = "player"): Extract<GameEvent, { type: "ABILITY_TRIGGERED" }> {
@@ -50,6 +59,31 @@ describe("concise ability notices", () => {
 
   it("still excludes internal rules and talents", () => {
     expect(abilityTriggerNotice([trigger("hidden"), { ...trigger("first"), definitionId: "example-talent" }], "对手")).toEqual([]);
+  });
+
+  const derived: GameEvent = { type: "ABILITY_RESULT", instanceId: "example-instance", definitionId: "example-skill", owner: "player", result: { type: "derived-card-added", actor: "player", rank: "A", suit: "clubs" } };
+  function statusResult(statusDefinitionId: string, delta: number, actor: "player" | "opponent" = "player"): GameEvent {
+    return { type: "ABILITY_RESULT", instanceId: "example-instance", definitionId: "example-skill", owner: "player", result: { type: "status-stacks-updated", actor, statusDefinitionId, stacks: delta, delta } };
+  }
+
+  it("does not describe an ordinary progress increment as derived-card overflow", () => {
+    expect(abilityTriggerNotice([trigger("derive"), statusResult("example-progress", 1), derived], "对手")[0].text)
+      .toBe("策展人 · 示例技能：获得一张A点衍生牌");
+  });
+
+  it("retains actual point-advantage overflow alongside a derived card", () => {
+    expect(abilityTriggerNotice([trigger("derive"), statusResult("example-advantage", 6), derived], "对手")[0].text)
+      .toBe("策展人 · 示例技能：获得一张梅花A衍生牌，多余的6点转化为点数优势");
+  });
+
+  it("finds point-advantage overflow after an unrelated progress result", () => {
+    expect(abilityTriggerNotice([trigger("derive"), statusResult("example-progress", 1), statusResult("example-advantage", 6), derived], "对手")[0].text)
+      .toBe("策展人 · 示例技能：获得一张梅花A衍生牌，多余的6点转化为点数优势");
+  });
+
+  it("does not combine a derived card with the other actor's point advantage", () => {
+    expect(abilityTriggerNotice([trigger("derive"), statusResult("example-advantage", 6, "opponent"), derived], "对手")[0].text)
+      .toBe("策展人 · 示例技能：获得一张A点衍生牌");
   });
 
   it("silences repeated readout calculations while keeping opt-ins and mixed effects", () => {

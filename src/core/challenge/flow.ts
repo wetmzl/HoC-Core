@@ -23,7 +23,7 @@ export function challengeFlow(definition: ChallengeDefinition): FlowDefinition {
         afterAny: definition.guards.filter(guard => guard.suppresses.includes(slot.slot)).map(guard => guardNodeId(guard.characterId)),
         binding: slot.weakenedBinding ?? { ...slot.binding, enabled: false }
       }].filter(override => override.afterAny.length > 0) })),
-      routes: { victory: { type: "finish", result: "victory" }, defeat: { type: "finish", result: "defeat" }, escaped: { type: "finish", result: "abandoned" } }
+      routes: { victory: { type: "finish", result: "victory" }, defeat: { type: "selection" }, escaped: { type: "finish", result: "abandoned" } }
     }
   ] };
 }
