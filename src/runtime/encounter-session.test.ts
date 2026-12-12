@@ -117,13 +117,15 @@ describe("challenge session transaction ownership", () => {
     const { session, repository, saves, run, match } = result("claude", winner);
     await session.replace(challengeSnapshot(run, match)); const before = session.snapshot!;
     const commit = repository.commitMatchResult.bind(repository); let fail = true;
-    repository.commitMatchResult = async next => { if (fail) { fail = false; throw new Error("result unavailable"); } await commit(next); };
+    repository.commitMatchResult = async (...args) => { if (fail) { fail = false; throw new Error("result unavailable"); } await commit(...args); };
     await expect(session.settle()).rejects.toThrow("result unavailable");
     expect(session.snapshot).toBe(before); expect(saves.get().profile.matchesPlayed).toBe(0);
     expect(await repository.loadRuntime()).toEqual(before);
     const restored = new EncounterSession(repository, saves); restored.restore((await repository.loadRuntime())!);
     await restored.settle();
-    expect(restored.snapshot).toBeNull(); expect(await repository.loadRuntime()).toBeNull();
+    if (winner === "player") expect(restored.snapshot).toBeNull();
+    else expect(restored.snapshot?.activeFlow).toMatchObject({ phase: "selection", result: null, encounter: null });
+    expect(await repository.loadRuntime()).toEqual(restored.snapshot);
     expect(saves.get().profile.matchesPlayed).toBe(1); expect(saves.get().history).toHaveLength(1);
     expect(saves.get().profile.wins).toBe(winner === "player" ? 1 : 0);
     expect(saves.get().completedChallenges ?? []).toEqual(winner === "player" ? [definition.id] : []);

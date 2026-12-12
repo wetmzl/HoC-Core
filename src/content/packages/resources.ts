@@ -1,3 +1,4 @@
+import { upgradeLegacySkillFilter } from "./legacy-skill-filter";
 import { createMusicResourceHandler } from "./music";
 import { createAchievementCatalogResourceHandler } from "./achievements";
 import { EncounterFlowResourceSchema, EncounterProgramResourceSchema } from "../encounter-flows/catalog";
@@ -206,7 +207,8 @@ export function createAiSkillResourceHandler(): HocpkgResourceHandler<AiSkillAbi
     type: "game.ai-skill",
     apiVersions: [4, 5],
     parse(payload, context) {
-      const definition = AbilityDefinitionSchema.parse(payload);
+      const file = context.manifest.files.find(entry => entry.path === context.descriptor.entry);
+      const definition = AbilityDefinitionSchema.parse(upgradeLegacySkillFilter(payload, file?.sha256));
       assertAbilityPrimitiveApi(definition, context.descriptor.apiVersion, 5);
       if (definition.sourceKind !== "ai-skill") throw new Error("game.ai-skill 必须包含 AI Skill 定义");
       return definition as AiSkillAbilityDefinition;

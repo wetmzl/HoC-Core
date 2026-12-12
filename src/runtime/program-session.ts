@@ -1,3 +1,4 @@
+import { upgradeLegacyBossProgram } from "../core/challenge/legacy-routes";
 import { capturePlayerSkills } from "../core/abilities/carryover";
 import { gameReducer } from "../core/match/reducer";
 import type { MatchState } from "../core/match/types";
@@ -66,7 +67,9 @@ export class ProgramSession {
   restore(snapshot: RuntimeSave): void {
     if (!snapshot.activeProgram) throw new Error("此运行时不是声明式流程，请重新开始牌局");
     this.attachment++;
-    this.current = snapshot;
+    const runDefinition = upgradeLegacyBossProgram(snapshot.activeProgram.definition);
+    this.current = runDefinition === snapshot.activeProgram.definition ? snapshot
+      : { ...snapshot, activeProgram: { ...snapshot.activeProgram, definition: runDefinition } };
     this.durableMatch = snapshot.activeMatch;
     this.pendingMatchFacts.clear();
     const run = this.run!, match = this.match;
